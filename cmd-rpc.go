@@ -20,7 +20,6 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/grafana/pyroscope-go"
 	hugecache "github.com/rpcpool/yellowstone-faithful/huge-cache"
-	"github.com/rpcpool/yellowstone-faithful/metrics"
 	splitcarfetcher "github.com/rpcpool/yellowstone-faithful/split-car-fetcher"
 	"github.com/ryanuber/go-glob"
 	"github.com/urfave/cli/v2"
@@ -413,7 +412,7 @@ func newCmd_rpc() *cli.Command {
 									return
 								}
 								klog.V(2).Infof("Epoch %d added/replaced in %s", epoch.Epoch(), time.Since(startedAt))
-								metrics.EpochsAvailable.WithLabelValues(fmt.Sprintf("%d", epoch.Epoch())).Set(1)
+								markEpochAvailable(epoch)
 							}
 						case event.Op&fsnotify.Create != 0:
 							{
@@ -470,7 +469,7 @@ func newCmd_rpc() *cli.Command {
 									return
 								}
 								klog.V(2).Infof("Epoch %d added in %s", epoch.Epoch(), time.Since(startedAt))
-								metrics.EpochsAvailable.WithLabelValues(fmt.Sprintf("%d", epoch.Epoch())).Set(1)
+								markEpochAvailable(epoch)
 							}
 						case event.Op&fsnotify.Remove != 0:
 							{
@@ -482,7 +481,7 @@ func newCmd_rpc() *cli.Command {
 									klog.Errorf("error removing epoch for config file %q: %s", event.Name, err.Error())
 								}
 								klog.V(2).Infof("Epoch %d removed in %s", epNumber, time.Since(startedAt))
-								metrics.EpochsAvailable.WithLabelValues(fmt.Sprintf("%d", epNumber)).Set(0)
+								markEpochUnavailable(epNumber)
 							}
 						case event.Op&fsnotify.Rename != 0:
 							klog.V(3).Infof("File %q was renamed; periodic reconciliation will refresh state", event.Name)
@@ -585,7 +584,7 @@ func bootstrapMostRecentHealthyEpoch(
 			errs = append(errs, fmt.Errorf("failed to add epoch %d: %w", epoch.Epoch(), err))
 			continue
 		}
-		metrics.EpochsAvailable.WithLabelValues(fmt.Sprintf("%d", epoch.Epoch())).Set(1)
+		markEpochAvailable(epoch)
 		klog.Infof("Bootstrapped epoch %d before starting listeners", epoch.Epoch())
 		return nil
 	}
@@ -659,19 +658,19 @@ func reconcileEpochConfigs(
 				useMmapForSigExistsIndex,
 			)
 			if err != nil {
-				metrics.EpochsAvailable.WithLabelValues(fmt.Sprintf("%d", *config.Epoch)).Set(0)
+				markEpochUnavailable(*config.Epoch)
 				klog.Error(err)
 				numFailed.Add(1)
 				return nil
 			}
 			if err := multi.ReplaceOrAddEpoch(epoch.Epoch(), epoch); err != nil {
 				epoch.Close()
-				metrics.EpochsAvailable.WithLabelValues(fmt.Sprintf("%d", epoch.Epoch())).Set(0)
+				markEpochUnavailable(epoch.Epoch())
 				klog.Errorf("failed to add or replace epoch %d: %s", epoch.Epoch(), err.Error())
 				numFailed.Add(1)
 				return nil
 			}
-			metrics.EpochsAvailable.WithLabelValues(fmt.Sprintf("%d", epoch.Epoch())).Set(1)
+			markEpochAvailable(epoch)
 			numSucceeded.Add(1)
 			return nil
 		})
@@ -693,7 +692,7 @@ func reconcileEpochConfigs(
 			klog.Errorf("error removing epoch for config file %q: %s", loadedConfigFile, err.Error())
 			continue
 		}
-		metrics.EpochsAvailable.WithLabelValues(fmt.Sprintf("%d", epNumber)).Set(0)
+		markEpochUnavailable(epNumber)
 		klog.Infof("Removed epoch %d because config file %q is no longer present", epNumber, loadedConfigFile)
 	}
 
