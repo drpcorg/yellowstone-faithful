@@ -80,29 +80,43 @@ func (multi *MultiEpoch) findEpochNumberFromSignature(ctx context.Context, sig s
 			if !ok {
 				return 0, ErrNotFound
 			}
-			hasStartedAt := time.Now()
-			has, err := bucket.Has(sig)
-			if err != nil {
-				klog.Errorf("Error checking signature %s in epoch %d: %v", sig, epochNumber, err)
-				return 0, ErrNotFound // treat error as not found, since we don't want one bad epoch to cause the whole search to fail
-			}
-			klog.V(4).Infof("Checked existence of signature %s in epoch %d in %s", sig, epochNumber, time.Since(hasStartedAt))
-			if !has {
+			// The probe reads the sig-exists index with blocking syscalls, so it is
+			// what the global limiter has to bound: one slot per probe, held only for
+			// the reads themselves and not for the whole request.
+			found := false
+			if err := multi.probeLimiter.do(ctx, func() error {
+				hasStartedAt := time.Now()
+				has, err := bucket.Has(sig)
+				if err != nil {
+					klog.Errorf("Error checking signature %s in epoch %d: %v", sig, epochNumber, err)
+					return nil // treat error as not found, since we don't want one bad epoch to cause the whole search to fail
+				}
+				klog.V(4).Infof("Checked existence of signature %s in epoch %d in %s", sig, epochNumber, time.Since(hasStartedAt))
+				if !has {
+					return nil
+				}
+				startedGetEpochAt := time.Now()
+				epoch, err := multi.GetEpoch(epochNumber)
+				if err != nil {
+					klog.Errorf("Error getting epoch handler for epoch %d: %v", epochNumber, err)
+					return nil // treat error as not found, since we don't want one bad epoch to cause the whole search to fail
+				}
+				klog.V(4).Infof("Retrieved epoch %d in %s", epochNumber, time.Since(startedGetEpochAt))
+				findCidFromSigStartedAt := time.Now()
+				if _, err := epoch.FindCidFromSignature(ctx, sig); err == nil {
+					klog.V(4).Infof("Found CID for signature %s in epoch %d in %s", sig, epochNumber, time.Since(findCidFromSigStartedAt))
+					found = true
+					return nil
+				}
+				klog.V(4).Infof("Signature %s not found in epoch %d in %s", sig, epochNumber, time.Since(findCidFromSigStartedAt))
+				return nil
+			}); err != nil {
+				klog.V(4).Infof("Gave up probing epoch %d for signature %s: %v", epochNumber, sig, err)
 				return 0, ErrNotFound
 			}
-			startedGetEpochAt := time.Now()
-			epoch, err := multi.GetEpoch(epochNumber)
-			if err != nil {
-				klog.Errorf("Error getting epoch handler for epoch %d: %v", epochNumber, err)
-				return 0, ErrNotFound // treat error as not found, since we don't want one bad epoch to cause the whole search to fail
-			}
-			klog.V(4).Infof("Retrieved epoch %d in %s", epochNumber, time.Since(startedGetEpochAt))
-			findCidFromSigStartedAt := time.Now()
-			if _, err := epoch.FindCidFromSignature(ctx, sig); err == nil {
-				klog.V(4).Infof("Found CID for signature %s in epoch %d in %s", sig, epochNumber, time.Since(findCidFromSigStartedAt))
+			if found {
 				return epochNumber, nil
 			}
-			klog.V(4).Infof("Signature %s not found in epoch %d in %s", sig, epochNumber, time.Since(findCidFromSigStartedAt))
 			// Not found in this epoch.
 			return 0, ErrNotFound
 		})

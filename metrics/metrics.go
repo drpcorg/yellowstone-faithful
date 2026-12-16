@@ -168,3 +168,25 @@ var ErrBlockNotFound = promauto.NewCounter(
 		Help: "A block was not found because either skipped or not available in current set of epochs",
 	},
 )
+
+var EpochSearchProbesInFlight = promauto.NewGauge(
+	prometheus.GaugeOpts{
+		Name: "epoch_search_probes_in_flight",
+		Help: "Epoch probes currently running across all in-flight signature searches",
+	},
+)
+
+var EpochSearchProbeWaitHistogram = promauto.NewHistogram(
+	prometheus.HistogramOpts{
+		Name:    "epoch_search_probe_wait_latency_histogram",
+		Help:    "Time an epoch probe waited for a slot in the global search limiter",
+		Buckets: latencyBuckets,
+	},
+)
+
+var EpochSearchProbesDropped = promauto.NewCounter(
+	prometheus.CounterOpts{
+		Name: "epoch_search_probes_dropped_total",
+		Help: "Epoch probes abandoned because the context ended while waiting for a slot",
+	},
+)
