@@ -34,21 +34,24 @@ import (
 )
 
 type Options struct {
-	GsfaOnlySignatures     bool
-	EpochSearchConcurrency int
+	GsfaOnlySignatures           bool
+	EpochSearchConcurrency       int
+	EpochSearchGlobalConcurrency int
 }
 
 type MultiEpoch struct {
-	mu      sync.RWMutex
-	options *Options
-	epochs  map[uint64]*Epoch
+	mu           sync.RWMutex
+	options      *Options
+	epochs       map[uint64]*Epoch
+	probeLimiter *probeLimiter
 	old_faithful_grpc.UnimplementedOldFaithfulServer
 }
 
 func NewMultiEpoch(options *Options) *MultiEpoch {
 	return &MultiEpoch{
-		options: options,
-		epochs:  make(map[uint64]*Epoch),
+		options:      options,
+		epochs:       make(map[uint64]*Epoch),
+		probeLimiter: newProbeLimiter(options.EpochSearchGlobalConcurrency),
 	}
 }
 

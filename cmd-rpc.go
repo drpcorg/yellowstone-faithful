@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -39,6 +40,8 @@ func newCmd_rpc() *cli.Command {
 	var watch bool
 	var pathForProxyForUnknownRpcMethods string
 	var epochSearchConcurrency int
+	var epochSearchGlobalConcurrency int
+	var maxOSThreads int
 	var epochLoadConcurrency int
 	var maxCacheSizeMB int
 	var grpcListenOn string
@@ -108,6 +111,18 @@ func newCmd_rpc() *cli.Command {
 				Usage:       "How many epochs to search in parallel when searching for a signature",
 				Value:       runtime.NumCPU(),
 				Destination: &epochSearchConcurrency,
+			},
+			&cli.IntFlag{
+				Name:        "epoch-search-global-concurrency",
+				Usage:       "How many epoch probes may run at once across all in-flight signature searches (0 = no limit). Unlike --epoch-search-concurrency, which bounds a single request, this bounds the whole process",
+				Value:       0,
+				Destination: &epochSearchGlobalConcurrency,
+			},
+			&cli.IntFlag{
+				Name:        "max-os-threads",
+				Usage:       "Raise the Go runtime OS thread limit (0 = leave the runtime default of 10000). Blocking index reads consume threads, and exceeding the limit is fatal",
+				Value:       0,
+				Destination: &maxOSThreads,
 			},
 			&cli.IntFlag{
 				Name:        "epoch-load-concurrency",
@@ -219,6 +234,10 @@ func newCmd_rpc() *cli.Command {
 			if err := network.ApplyEpochSchedule(); err != nil {
 				return err
 			}
+			if maxOSThreads > 0 {
+				previous := debug.SetMaxThreads(maxOSThreads)
+				klog.Infof("OS thread limit set to %d (was %d)", maxOSThreads, previous)
+			}
 			if listenOn == "" && grpcListenOn == "" {
 				return cli.Exit("either --listen or --grpc-listen must be provided (or both)", 1)
 			}
@@ -312,8 +331,9 @@ func newCmd_rpc() *cli.Command {
 			)
 
 			multi := NewMultiEpoch(&Options{
-				GsfaOnlySignatures:     gsfaOnlySignatures,
-				EpochSearchConcurrency: epochSearchConcurrency,
+				GsfaOnlySignatures:           gsfaOnlySignatures,
+				EpochSearchConcurrency:       epochSearchConcurrency,
+				EpochSearchGlobalConcurrency: epochSearchGlobalConcurrency,
 			})
 			defer func() {
 				if err := multi.Close(); err != nil {
