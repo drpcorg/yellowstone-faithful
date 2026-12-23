@@ -133,6 +133,7 @@ const CodeNotFound = -32009
 const CodeSkipped = -32009
 const CodeNotAvailable = -32004
 const CodeUnsupportedTransactionVersion = -32015
+const CodeSlotNotEpochBoundary = -32018
 
 func checkTransactionVersion(tx *solana.Transaction, maxSupported *uint64) *jsonrpc2.Error {
 	var version uint64

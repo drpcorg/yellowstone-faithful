@@ -21,6 +21,7 @@ This repo provides the `faithful-cli` command line interface. This tool allows y
   - getFirstAvailableBlock
   - getSlot
   - getVersion
+  - getInflationReward (needs the epoch that follows the requested one)
 
 ## RPC server
 

@@ -380,7 +380,7 @@ func newMultiEpochHandler(handler *MultiEpoch, lsConf *ListenerConfig) func(ctx 
 			}
 
 			// limit request body size
-			if reqCtx.Request.Header.ContentLength() > 1024 {
+			if reqCtx.Request.Header.ContentLength() > 4096 {
 				replyJSON(reqCtx, http.StatusRequestEntityTooLarge, jsonrpc2.Response{
 					Error: &jsonrpc2.Error{
 						Code:    jsonrpc2.CodeInvalidRequest,
@@ -612,7 +612,7 @@ func allowOnlyAsciiPrintable(s string) string {
 
 func isValidLocalMethod(method string) bool {
 	switch method {
-	case "getBlock", "getTransaction", "getSignaturesForAddress", "getBlockTime", "getBlocks", "getBlocksWithLimit", "getGenesisHash", "getFirstAvailableBlock", "getSlot":
+	case "getBlock", "getTransaction", "getSignaturesForAddress", "getBlockTime", "getBlocks", "getBlocksWithLimit", "getGenesisHash", "getFirstAvailableBlock", "getSlot", "getInflationReward":
 		return true
 	default:
 		return false
@@ -685,6 +685,13 @@ func (ser *MultiEpoch) handleRequest(ctx context.Context, conn *requestContext, 
 		defer span.End()
 		pyroscope.TagWrapper(context.Background(), pyroscope.Labels("rpc_method", "getSlot"), func(ctx context.Context) {
 			jerr, err = ser.handleGetSlot(spanCtx, conn, req)
+		})
+		return jerr, err
+	case "getInflationReward":
+		spanCtx, span := telemetry.StartSpan(ctx, "jsonrpc.handleGetInflationReward")
+		defer span.End()
+		pyroscope.TagWrapper(context.Background(), pyroscope.Labels("rpc_method", "getInflationReward"), func(ctx context.Context) {
+			jerr, err = ser.handleGetInflationReward(spanCtx, conn, req)
 		})
 		return jerr, err
 	default:
